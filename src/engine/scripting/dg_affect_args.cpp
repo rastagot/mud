@@ -75,14 +75,6 @@ std::optional<AffectFlags> ParseFlags(const std::string &text, std::string &erro
 	return flags;
 }
 
-bool ExplicitFlagsApply(const std::string &text, const AffectFlags &config) {
-	if (text.empty()) {
-		return false;
-	}
-	const bool legacy_number = std::isdigit(static_cast<unsigned char>(text[0]));
-	return !(legacy_number && config.get(kAfDebuff));
-}
-
 AffectFlags ComposeFlags(const AffectFlags &config, const AffectFlags &explicit_flags, AffectFlags &ignored) {
 	const auto &overridable = OverridableAffectFlags();
 	ignored = explicit_flags;

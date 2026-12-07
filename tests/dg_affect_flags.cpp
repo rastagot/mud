@@ -108,25 +108,6 @@ TEST(DgAffectFlags, CategoryFlagsStayFromConfig) {
 	EXPECT_TRUE(ignored.get(kAfEntanglement)); // ...и об этом сообщается
 }
 
-TEST(DgAffectFlags, NumberOnDebuffIsIgnored) {
-	// Старые триггеры ставили слепоту как "dgaffect %actor% kBlind 0 5 0": число задавало только
-	// тиканье, а с #3675 явный 0 снимал и kAfCurable -- слепота не лечилась.
-	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("4", blind));
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("", blind));
-}
-
-TEST(DgAffectFlags, NumberOnRewardStillApplies) {
-	// Награда (kWitchery, не дебафф): явный 0 по-прежнему делает её неснимаемой.
-	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", AffectFlags{kAfDispellable}));
-}
-
-TEST(DgAffectFlags, NamesOnDebuffApply) {
-	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
-	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("kAfDebuff|kAfBattledec", blind));
-}
-
 // --- Природа аффекта ---
 
 TEST(AffectBuffKind, ExactlyOneFlagIsClear) {
@@ -156,11 +137,6 @@ TEST(AffectsConfig, KindComesFromFlags) {
 	const auto &witchery = affects::AffectFlagsByType(EAffect::kWitchery);
 	EXPECT_EQ(affects::BuffKind(witchery), affects::EBuff::kAmbiguous);
 	EXPECT_TRUE(witchery.get(kAfDispellable));
-
-	// Слепота из старого триггера с числом получает флаги affects.xml и снова лечится.
-	const auto &blind = affects::AffectFlagsByType(EAffect::kBlind);
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
-	EXPECT_TRUE(blind.get(kAfCurable));
 }
 
 // --- Сейв: поле '@' ---
