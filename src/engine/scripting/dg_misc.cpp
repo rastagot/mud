@@ -289,9 +289,9 @@ void do_dg_cast(void *go, Trigger *trig, int type, std::string cmd) {
 // или именной аффект (значение не используется, но писать его надо). Длительность: > 0 -- наложить,
 // 0 -- снять, < 0 -- ошибка. Флаги (#3675): не указаны -- все из affects.xml; указаны (имена через |
 // или число) -- задают тиканье, снятие и природу аффекта, остальное всё равно из affects.xml. Явный
-// 0 -- "без этих флагов", так награда из триггера перестаёт сниматься магией. У дебаффа число не
-// применяется (dg_affect::ExplicitFlagsApply): старые триггеры пишут им 0, и слепота из них выходила
-// неизлечимой.
+// 0 -- "без этих флагов", так награда из триггера перестаёт сниматься магией. У снимаемого небаффа
+// (дебафф, оглушение, рана; прибавки не в счёт) число не применяется (dg_affect::ExplicitFlagsApply):
+// старые триггеры пишут им 0, и слепота или рана из них выходила неизлечимой.
 void do_dg_affect(void * /*go*/, Script * /*sc*/, Trigger *trig, int/* script_type*/, std::string cmd) {
 	std::string remains = cmd;
 	utils::ExtractFirstArgument(remains, remains);                          // "dgaffect"
@@ -325,7 +325,7 @@ void do_dg_affect(void * /*go*/, Script * /*sc*/, Trigger *trig, int/* script_ty
 	const AffectFlags config = affects::AffectFlagsByType(affect_type);
 
 	std::optional<AffectFlags> explicit_flags;
-	if (dg_affect::ExplicitFlagsApply(flags_p, config)) {
+	if (dg_affect::ExplicitFlagsApply(flags_p, affect_type, config)) {
 		std::string error;
 		explicit_flags = dg_affect::ParseFlags(flags_p, error);
 		if (!explicit_flags) {

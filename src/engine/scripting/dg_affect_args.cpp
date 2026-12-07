@@ -75,12 +75,17 @@ std::optional<AffectFlags> ParseFlags(const std::string &text, std::string &erro
 	return flags;
 }
 
-bool ExplicitFlagsApply(const std::string &text, const AffectFlags &config) {
+bool ExplicitFlagsApply(const std::string &text, EAffect type, const AffectFlags &config) {
 	if (text.empty()) {
 		return false;
 	}
-	const bool legacy_number = std::isdigit(static_cast<unsigned char>(text[0]));
-	return !(legacy_number && config.get(kAfDebuff));
+	if (!std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return true;
+	}
+	if (type == EAffect::kWitchery || affects::BuffKind(config) == affects::EBuff::kYes) {
+		return true;
+	}
+	return !(config.get(kAfDebuff) || config.get(kAfCurable) || config.get(kAfDispellable));
 }
 
 AffectFlags ComposeFlags(const AffectFlags &config, const AffectFlags &explicit_flags, AffectFlags &ignored) {

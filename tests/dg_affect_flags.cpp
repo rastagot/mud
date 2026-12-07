@@ -112,19 +112,29 @@ TEST(DgAffectFlags, NumberOnDebuffIsIgnored) {
 	// Старые триггеры ставили слепоту как "dgaffect %actor% kBlind 0 5 0": число задавало только
 	// тиканье, а с #3675 явный 0 снимал и kAfCurable -- слепота не лечилась.
 	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("4", blind));
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("", blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", EAffect::kBlind, blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("4", EAffect::kBlind, blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("", EAffect::kBlind, blind));
+}
+
+TEST(DgAffectFlags, NumberOnCurableNonBuffIsIgnored) {
+	// Раны и оглушения не помечены дебаффом, но лечатся ("лечить" смотрит kAfCurable).
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", EAffect::kHaemorrhage, AffectFlags{kAfCurable}));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", EAffect::kStopFight,
+			AffectFlags{kAfBattledec, kAfCurable, kAfPulsedec}));
 }
 
 TEST(DgAffectFlags, NumberOnRewardStillApplies) {
-	// Награда (kWitchery, не дебафф): явный 0 по-прежнему делает её неснимаемой.
-	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", AffectFlags{kAfDispellable}));
+	// Прибавка (kWitchery) и бафф: явный 0 по-прежнему делает их неснимаемыми.
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", EAffect::kWitchery, AffectFlags{kAfDispellable}));
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", EAffect::kSanctuary,
+			AffectFlags{kAfDispellable, kAfBuff}));
 }
 
-TEST(DgAffectFlags, NamesOnDebuffApply) {
+TEST(DgAffectFlags, NamesAlwaysApply) {
 	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
-	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("kAfDebuff|kAfBattledec", blind));
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("kAfDebuff|kAfBattledec", EAffect::kBlind, blind));
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("kAfDebuff", EAffect::kHaemorrhage, AffectFlags{kAfCurable}));
 }
 
 // --- Природа аффекта ---
@@ -159,8 +169,17 @@ TEST(AffectsConfig, KindComesFromFlags) {
 
 	// Слепота из старого триггера с числом получает флаги affects.xml и снова лечится.
 	const auto &blind = affects::AffectFlagsByType(EAffect::kBlind);
-	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", EAffect::kBlind, blind));
 	EXPECT_TRUE(blind.get(kAfCurable));
+	// Так же раны и оглушения, а прибавка и бафф число принимают.
+	for (const auto type : {EAffect::kHaemorrhage, EAffect::kLacerations, EAffect::kStopFight,
+							EAffect::kCorrodedArmor}) {
+		EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", type, affects::AffectFlagsByType(type)))
+			<< NAME_BY_ITEM<EAffect>(type);
+	}
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", EAffect::kWitchery, witchery));
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", EAffect::kSanctuary,
+			affects::AffectFlagsByType(EAffect::kSanctuary)));
 }
 
 // --- Сейв: поле '@' ---
