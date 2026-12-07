@@ -15,6 +15,7 @@
 #include "gameplay/affects/affect_messages.h"
 #include "engine/entities/room_data.h"
 #include "gameplay/affects/affects_loader.h"
+#include "gameplay/magic/magic.h"
 #include "utils/parser_wrapper.h"
 
 #include <string>
@@ -107,6 +108,25 @@ TEST(DgAffectFlags, CategoryFlagsStayFromConfig) {
 	EXPECT_TRUE(ignored.get(kAfEntanglement)); // ...и об этом сообщается
 }
 
+TEST(DgAffectFlags, NumberOnDebuffIsIgnored) {
+	// Старые триггеры ставили слепоту как "dgaffect %actor% kBlind 0 5 0": число задавало только
+	// тиканье, а с #3675 явный 0 снимал и kAfCurable -- слепота не лечилась.
+	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("4", blind));
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("", blind));
+}
+
+TEST(DgAffectFlags, NumberOnRewardStillApplies) {
+	// Награда (kWitchery, не дебафф): явный 0 по-прежнему делает её неснимаемой.
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("0", AffectFlags{kAfDispellable}));
+}
+
+TEST(DgAffectFlags, NamesOnDebuffApply) {
+	const AffectFlags blind{kAfBattledec, kAfDispellable, kAfCurable, kAfDebuff};
+	EXPECT_TRUE(dg_affect::ExplicitFlagsApply("kAfDebuff|kAfBattledec", blind));
+}
+
 // --- Природа аффекта ---
 
 TEST(AffectBuffKind, ExactlyOneFlagIsClear) {
@@ -136,6 +156,11 @@ TEST(AffectsConfig, KindComesFromFlags) {
 	const auto &witchery = affects::AffectFlagsByType(EAffect::kWitchery);
 	EXPECT_EQ(affects::BuffKind(witchery), affects::EBuff::kAmbiguous);
 	EXPECT_TRUE(witchery.get(kAfDispellable));
+
+	// Слепота из старого триггера с числом получает флаги affects.xml и снова лечится.
+	const auto &blind = affects::AffectFlagsByType(EAffect::kBlind);
+	EXPECT_FALSE(dg_affect::ExplicitFlagsApply("0", blind));
+	EXPECT_TRUE(blind.get(kAfCurable));
 }
 
 // --- Сейв: поле '@' ---
@@ -243,6 +268,37 @@ TEST(DgAffectRemove, OnlyTheNamedApplyGoes) {
 	dg_affect::RemoveApply(ch.get(), EApply::kSavingWill);
 	ASSERT_EQ(ch->affected.size(), 1u);
 	EXPECT_EQ(ch->affected.front()->location, EApply::kExpBonus);
+}
+
+// --- Дружеское "развеять магию": жребий без вещевых аффектов ---
+
+Affect<EApply> FlaggedAffect(EAffect type, const AffectFlags &flags) {
+	Affect<EApply> af;
+	af.affect_type = type;
+	af.location = EApply::kNone;
+	af.duration = 10;
+	af.battleflag = flags;
+	return af;
+}
+
+TEST(UnaffectWildcardPool, FriendlySkipsEquipmentAffects) {
+	// Щит от надетой вещи дружеское снятие всё равно не тронет; жребий должен пасть на слепоту.
+	RoomFixture rooms;
+	test_utils::CharacterBuilder builder;
+	builder.create_new();
+	const auto ch = builder.get();
+	ch->in_room = rooms.room_rn;
+
+	affect_to_char_with_own_flags(ch.get(), FlaggedAffect(EAffect::kAirShield,
+			AffectFlags{kAfDispellable, kAfBuff, kAfFromEquipment}));
+	affect_to_char_with_own_flags(ch.get(), FlaggedAffect(EAffect::kBlind,
+			AffectFlags{kAfDispellable, kAfCurable, kAfDebuff}));
+	ASSERT_TRUE(HasEquipmentInstance(ch.get(), EAffect::kAirShield));
+	ASSERT_FALSE(HasEquipmentInstance(ch.get(), EAffect::kBlind));
+
+	const AffectFlags dispellable{kAfDispellable};
+	EXPECT_EQ(UnaffectWildcardPool(ch.get(), dispellable, false, true), std::vector<EAffect>{EAffect::kBlind});
+	EXPECT_EQ(UnaffectWildcardPool(ch.get(), dispellable, false, false).size(), 2u);
 }
 
 }  // namespace dg_affect_flags_test

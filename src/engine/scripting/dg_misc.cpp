@@ -289,7 +289,9 @@ void do_dg_cast(void *go, Trigger *trig, int type, std::string cmd) {
 // или именной аффект (значение не используется, но писать его надо). Длительность: > 0 -- наложить,
 // 0 -- снять, < 0 -- ошибка. Флаги (#3675): не указаны -- все из affects.xml; указаны (имена через |
 // или число) -- задают тиканье, снятие и природу аффекта, остальное всё равно из affects.xml. Явный
-// 0 -- "без этих флагов", так награда из триггера перестаёт сниматься магией.
+// 0 -- "без этих флагов", так награда из триггера перестаёт сниматься магией. У дебаффа число не
+// применяется (dg_affect::ExplicitFlagsApply): старые триггеры пишут им 0, и слепота из них выходила
+// неизлечимой.
 void do_dg_affect(void * /*go*/, Script * /*sc*/, Trigger *trig, int/* script_type*/, std::string cmd) {
 	std::string remains = cmd;
 	utils::ExtractFirstArgument(remains, remains);                          // "dgaffect"
@@ -318,9 +320,12 @@ void do_dg_affect(void * /*go*/, Script * /*sc*/, Trigger *trig, int/* script_ty
 		return;
 	}
 	const bool is_apply = found->kind == dg_affect::Property::EKind::kApply;
+	// issue.affect-migration: apply из триггера -- общая личность "чары" (kWitchery).
+	const EAffect affect_type = is_apply ? EAffect::kWitchery : found->affect;
+	const AffectFlags config = affects::AffectFlagsByType(affect_type);
 
 	std::optional<AffectFlags> explicit_flags;
-	if (!flags_p.empty()) {
+	if (dg_affect::ExplicitFlagsApply(flags_p, config)) {
 		std::string error;
 		explicit_flags = dg_affect::ParseFlags(flags_p, error);
 		if (!explicit_flags) {
@@ -345,18 +350,15 @@ void do_dg_affect(void * /*go*/, Script * /*sc*/, Trigger *trig, int/* script_ty
 	}
 
 	Affect<EApply> af;
+	af.affect_type = affect_type;
 	if (is_apply) {
 		af.location = found->location;
 		af.modifier = value;
-		// issue.affect-migration: apply из триггера -- общая личность "чары" (kWitchery).
-		af.affect_type = EAffect::kWitchery;
 	} else {
 		af.location = EApply::kNone;
 		af.modifier = 0;
-		af.affect_type = found->affect;
 	}
 
-	const AffectFlags config = affects::AffectFlagsByType(af.affect_type);
 	AffectFlags flags = config;
 	if (explicit_flags) {
 		AffectFlags ignored;

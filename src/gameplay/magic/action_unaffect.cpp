@@ -102,22 +102,18 @@ struct RemovalCandidate {
 //   - wildcard_all (all_of="*")-> EVERY eligible affect on the victim
 // Each candidate carries the set's breaking_by_failure.
 void CollectRemovals(CharData *victim, const talents_actions::TalentUnaffect::Set &set,
-					 std::vector<RemovalCandidate> &out, const AffectFlags &flags, bool debuff_only = false) {
+					 std::vector<RemovalCandidate> &out, const AffectFlags &flags, bool debuff_only = false,
+					 bool friendly = false) {
 	// debuff_only skips clear buffs (EBuff::kYes), so a friendly wildcard cleanse ("unweave")
 	// removes debuffs/ambiguous affects without stripping real buffs.
 	const InstanceFilter instances = debuff_only ? NotABuff : AnyInstance;
-	const auto eligible = [&](const Affect<EApply>::shared_ptr &aff) {
-		return AffectMatchesFlags(aff, flags) && instances(*aff);
-	};
+	std::vector<EAffect> pool;
+	if (set.wildcard_any || set.wildcard_all) {
+		pool = UnaffectWildcardPool(victim, flags, debuff_only, friendly);
+	}
 	if (set.wildcard_any) {
-		EAffect pick_at = EAffect::kUndefined;
-		int seen = 0;
-		for (const auto &aff : victim->affected) {
-			if (eligible(aff) && number(1, ++seen) == 1) {
-				pick_at = aff->affect_type;
-			}
-		}
-		if (pick_at != EAffect::kUndefined) {
+		if (!pool.empty()) {
+			const auto pick_at = pool[number(0, static_cast<int>(pool.size()) - 1)];
 			out.push_back({.break_on_fail = set.breaking_by_failure, .instances = instances,
 						   .affect_type = pick_at});
 		}
@@ -130,11 +126,9 @@ void CollectRemovals(CharData *victim, const talents_actions::TalentUnaffect::Se
 		}
 	}
 	if (set.wildcard_all) {
-		for (const auto &aff : victim->affected) {
-			if (eligible(aff)) {
-				out.push_back({.break_on_fail = set.breaking_by_failure, .instances = instances,
-							   .affect_type = aff->affect_type});
-			}
+		for (const auto affect_type : pool) {
+			out.push_back({.break_on_fail = set.breaking_by_failure, .instances = instances,
+						   .affect_type = affect_type});
 		}
 	} else {
 		for (const auto affect_type : set.all_of.chars) {
@@ -394,9 +388,10 @@ bool UnaffectConditionMet(RoomData *room, const talents_actions::TalentUnaffect:
 }
 
 void CollectRemovals(RoomData *room, const talents_actions::TalentUnaffect::Set &set,
-					 std::vector<RemovalCandidate> &out, const AffectFlags &flags, bool /*debuff_only*/ = false) {
-	// debuff_only is a no-op for room affects (no buff/debuff notion); the parameter exists only so
-	// RunCastUnaffects can call this from the shared template.
+					 std::vector<RemovalCandidate> &out, const AffectFlags &flags, bool /*debuff_only*/ = false,
+					 bool /*friendly*/ = false) {
+	// debuff_only and friendly are no-ops for room affects (no buff/debuff notion, no worn items); the
+	// parameters exist only so RunCastUnaffects can call this from the shared template.
 	if (set.wildcard_any) {
 		room_affects::ERoomAffect pick = room_affects::ERoomAffect::kUndefined;
 		int seen = 0;
@@ -517,10 +512,14 @@ EStageResult RunCastUnaffects(CharData *ch, TTarget *target, ESpell spell_id,
 	bool break_chain = breaking;
 
 	const AffectFlags &flags = unaffect.GetAffectFlags();
+	bool friendly = false;
+	if constexpr (std::is_same_v<TTarget, CharData>) {
+		friendly = !MUD::Spell(spell_id).IsViolentAgainst(ch, target);
+	}
 	std::vector<RemovalCandidate> to_remove;
-	CollectRemovals(target, unaffect.GetRemoveAnyway(), to_remove, flags, unaffect.GetDebuffOnly());
+	CollectRemovals(target, unaffect.GetRemoveAnyway(), to_remove, flags, unaffect.GetDebuffOnly(), friendly);
 	if (!blocking) {
-		CollectRemovals(target, unaffect.GetRemove(), to_remove, flags, unaffect.GetDebuffOnly());
+		CollectRemovals(target, unaffect.GetRemove(), to_remove, flags, unaffect.GetDebuffOnly(), friendly);
 	}
 		// An affect with several instances (e.g. kPoisoned on several locations) must be removed and
 		// announced ONCE: RemoveAffectAndAnnounce strips ALL instances, so dedup by affect identity.
@@ -541,18 +540,10 @@ EStageResult RunCastUnaffects(CharData *ch, TTarget *target, ESpell spell_id,
 	// A non-violent unaffect (ally cleanse or self-cast) must not touch item-conferred affects --
 	// cleansing a friend's debuffs must not strip the buffs their gear grants. Char target only.
 	if constexpr (std::is_same_v<TTarget, CharData>) {
-		if (!MUD::Spell(spell_id).IsViolentAgainst(ch, target)) {
+		if (friendly) {
 			std::vector<RemovalCandidate> kept;
 			for (const auto &c : to_remove) {
-				bool from_equipment = false;
-				for (const auto &aff : target->affected) {
-					if (aff && aff->affect_type == c.affect_type
-							&& IS_SET(aff->battleflag, EAffFlag::kAfFromEquipment)) {
-						from_equipment = true;
-						break;
-					}
-				}
-				if (!from_equipment) {
+				if (!HasEquipmentInstance(target, c.affect_type)) {
 					kept.push_back(c);
 				}
 			}
@@ -636,6 +627,30 @@ EStageResult RunCastUnaffects(CharData *ch, TTarget *target, ESpell spell_id,
 }
 
 }  // namespace
+
+bool HasEquipmentInstance(const CharData *ch, EAffect affect_type) {
+	for (const auto &aff : ch->affected) {
+		if (aff && aff->affect_type == affect_type && IS_SET(aff->battleflag, EAffFlag::kAfFromEquipment)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+std::vector<EAffect> UnaffectWildcardPool(CharData *victim, const AffectFlags &flags, bool debuff_only,
+		bool friendly) {
+	std::vector<EAffect> pool;
+	for (const auto &aff : victim->affected) {
+		if (!AffectMatchesFlags(aff, flags) || (debuff_only && !NotABuff(*aff))) {
+			continue;
+		}
+		if (friendly && HasEquipmentInstance(victim, aff->affect_type)) {
+			continue;
+		}
+		pool.push_back(aff->affect_type);
+	}
+	return pool;
+}
 
 // Правило берём у одноимённого заклинания аффекта, как это делает материализация. Смотрим оба
 // списка запрета: у взаимоисключающих пар они совпадают, но заклинание вправе перечислить в них разное.

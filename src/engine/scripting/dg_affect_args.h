@@ -9,7 +9,8 @@
 
  Флаги -- имена EAffFlag через | (kAfBuff|kAfCurable) или число. Явные флаги задают только то, как
  аффект тикает, снимается и какой он природы (OverridableAffectFlags); остальное -- разряды и
- обработчики, на которые опирается код, -- всегда из affects.xml.
+ обработчики, на которые опирается код, -- всегда из affects.xml. Число у дебаффа не применяется
+ (ExplicitFlagsApply).
 */
 
 #ifndef BYLINS_SRC_ENGINE_SCRIPTING_DG_AFFECT_ARGS_H_
@@ -40,6 +41,12 @@ const AffectFlags &OverridableAffectFlags();
 
 // Разбор параметра флагов (непустого): имена через | или число. nullopt -- ошибка, текст в error.
 std::optional<AffectFlags> ParseFlags(const std::string &text, std::string &error);
+
+// Применять ли параметр флагов (непустой) к аффекту с флагами config. Число -- старый формат, в нём
+// триггеры задавали только тиканье (обычно 0). Явный 0 делает награду неснимаемой, но дебафф
+// (kAfDebuff в affects.xml) из старого триггера вышел бы неизлечимым, поэтому у дебаффа число не
+// применяется и все флаги берутся из affects.xml. Имена флагов применяются всегда.
+bool ExplicitFlagsApply(const std::string &text, const AffectFlags &config);
 
 // Итоговые флаги экземпляра: из конфига всё, кроме OverridableAffectFlags, а их -- из явных.
 // Явные флаги вне этого набора не применяются и возвращаются в ignored.

@@ -76,6 +76,15 @@ struct RollResult {
 // носителю и комнате уходит сообщение об угасании. `potency` -- сила входящего аффекта.
 void DisplaceConflictingAffects(CharData *ch, EAffect incoming, double potency);
 
+// Есть ли у персонажа экземпляр аффекта, который дала надетая вещь (kAfFromEquipment). Дружеское
+// снятие такой тип не трогает вовсе.
+[[nodiscard]] bool HasEquipmentInstance(const CharData *ch, EAffect affect_type);
+// Пул снятия по маске any_of="*" / all_of="*": тип каждого экземпляра, подходящего под flags (с
+// повторами, чтобы жребий шёл по экземплярам). debuff_only пропускает явные бафы, friendly -- типы
+// с вещевым экземпляром: дружеское снятие их всё равно отбросит, и жребий на них пропал бы зря.
+[[nodiscard]] std::vector<EAffect> UnaffectWildcardPool(CharData *victim, const AffectFlags &flags,
+		bool debuff_only, bool friendly);
+
 // The "why this action ran" payload for a trigger-launched action chain.
 // Built at the trigger's fire-site and threaded through the context (see ActionContext::Event) so a
 // manual_cast handler can read rich per-event data that has no XML grammar. trigger == kCount means "no
