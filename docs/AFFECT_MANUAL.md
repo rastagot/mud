@@ -543,6 +543,10 @@ expires:
   it for **10 game hours**; the real affect is then removed (the buff drops **now**) and
   the wearer is told when the magic will return. A set-conferred affect (`kAfFromSet`)
   has no single owner, so every worn piece of the set gets the suppression.
+* A friendly or self dispel (a cast that is not violent against the target) never removes
+  a `kAfFromEquipment` affect: cleansing an ally must not strip what their gear grants.
+  With `any_of="*"` such affects are left out of the random pick up front
+  (`UnaffectWildcardPool`), otherwise the pick could land on one and waste the cast.
 * Suppression is a **`kSuppressed` obj-affect** (one per suppressed `EAffect`), so it
   serializes and ticks like any other obj-affect. It **stores a potency** = the
   competence of the suppressing dispel (the resistance a later un-suppress must beat; a

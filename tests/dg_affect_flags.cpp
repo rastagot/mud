@@ -15,6 +15,7 @@
 #include "gameplay/affects/affect_messages.h"
 #include "engine/entities/room_data.h"
 #include "gameplay/affects/affects_loader.h"
+#include "gameplay/magic/magic.h"
 #include "utils/parser_wrapper.h"
 
 #include <string>
@@ -243,6 +244,37 @@ TEST(DgAffectRemove, OnlyTheNamedApplyGoes) {
 	dg_affect::RemoveApply(ch.get(), EApply::kSavingWill);
 	ASSERT_EQ(ch->affected.size(), 1u);
 	EXPECT_EQ(ch->affected.front()->location, EApply::kExpBonus);
+}
+
+// --- Дружеское "развеять магию": жребий без вещевых аффектов ---
+
+Affect<EApply> FlaggedAffect(EAffect type, const AffectFlags &flags) {
+	Affect<EApply> af;
+	af.affect_type = type;
+	af.location = EApply::kNone;
+	af.duration = 10;
+	af.battleflag = flags;
+	return af;
+}
+
+TEST(UnaffectWildcardPool, FriendlySkipsEquipmentAffects) {
+	// Щит от надетой вещи дружеское снятие всё равно не тронет; жребий должен пасть на слепоту.
+	RoomFixture rooms;
+	test_utils::CharacterBuilder builder;
+	builder.create_new();
+	const auto ch = builder.get();
+	ch->in_room = rooms.room_rn;
+
+	affect_to_char_with_own_flags(ch.get(), FlaggedAffect(EAffect::kAirShield,
+			AffectFlags{kAfDispellable, kAfBuff, kAfFromEquipment}));
+	affect_to_char_with_own_flags(ch.get(), FlaggedAffect(EAffect::kBlind,
+			AffectFlags{kAfDispellable, kAfCurable, kAfDebuff}));
+	ASSERT_TRUE(HasEquipmentInstance(ch.get(), EAffect::kAirShield));
+	ASSERT_FALSE(HasEquipmentInstance(ch.get(), EAffect::kBlind));
+
+	const AffectFlags dispellable{kAfDispellable};
+	EXPECT_EQ(UnaffectWildcardPool(ch.get(), dispellable, false, true), std::vector<EAffect>{EAffect::kBlind});
+	EXPECT_EQ(UnaffectWildcardPool(ch.get(), dispellable, false, false).size(), 2u);
 }
 
 }  // namespace dg_affect_flags_test
